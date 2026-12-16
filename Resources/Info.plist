@@ -5,4 +5,5 @@
     <key>CFBundleName</key><string>Reel</string>
     <key>NSMicrophoneUsageDescription</key><string>Reel records your microphone together with system audio.</string>
     <key>NSScreenCaptureUsageDescription</key><string>Reel captures system audio for your recordings.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Reel transcribes the audio file you select using Apple Speech.</string>
 </dict></plist>

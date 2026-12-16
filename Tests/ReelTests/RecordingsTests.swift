@@ -40,6 +40,10 @@ struct RecordingsTests {
     #expect(
       try Recordings(paths: paths).latest().resolvingSymlinksInPath().path
         == expected.resolvingSymlinksInPath().path)
+    #expect(
+      try Transcribe.parse([]).input(recordings: Recordings(paths: paths)).resolvingSymlinksInPath()
+        .path
+        == expected.resolvingSymlinksInPath().path)
   }
 
   @Test func copiesAFileURL() throws {
@@ -77,6 +81,7 @@ struct RecordingsTests {
     defer { try? FileManager.default.removeItem(at: paths.home) }
     if missingDirectory { try FileManager.default.removeItem(at: paths.recordings) }
     let recordings = Recordings(paths: paths)
+    #expect(throws: (any Error).self) { try Transcribe.parse([]).input(recordings: recordings) }
     let pasteboard = NSPasteboard(name: NSPasteboard.Name(UUID().uuidString))
     defer { pasteboard.releaseGlobally() }
     pasteboard.setString("preserve this", forType: .string)

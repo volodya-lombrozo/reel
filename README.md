@@ -2,6 +2,7 @@
 
 Reel is a macOS command-line tool for recording system audio and microphone input
 into one audio file, designed to launch from Raycast.
+It can also transcribe existing recordings into text or JSON using Apple Speech.
 
 Current version: `0.1.0-dev`.
 
@@ -33,6 +34,7 @@ reel status   # Print recording or idle
 reel stop     # Stop and print the saved file path
 reel last     # Copy the latest recording file to the clipboard
 reel open     # Open the latest recording in the default app
+reel text     # Transcribe the latest completed recording
 reel version  # Print the current version (also: reel --version)
 ```
 
@@ -49,6 +51,44 @@ Both sources are mixed into one audio track. Only one recording can run at a tim
 Empty or unfinished files are skipped. `last` copies the file itself, ready to paste.
 Background errors are logged to `~/.reel/recorder.log`.
 Temporary `.capture.mov` files remain alongside recordings if export fails.
+
+## Transcription
+
+`reel text` uses Apple's built-in Speech framework and requires no additional libraries.
+
+```bash
+reel text                                    # Latest completed recording
+reel text --json                             # Latest recording as JSON
+reel text recording.m4a                       # Dialogue-style text
+reel text --json recording.m4a                # Structured JSON
+reel text recording.m4a > talk.txt            # Save text to a file
+reel text --json recording.m4a > talk.json     # Save JSON to a file
+reel text --language ru-RU recording.m4a       # Force Russian
+reel text --language en-US recording.m4a       # Force English
+```
+
+Omitting the audio path selects the latest completed recording from `~/Movies/Reel/`,
+using the same rules as `last` and `open`. Empty files and unfinished exports are skipped.
+
+Text output lists timestamped entries with `Speaker unknown`. JSON contains
+`source`, `duration` in seconds, a `dialogue` list, and segmentation metadata.
+Each entry has `start`, `end`, `text`, `language`, `confidence`, and `speaker: null`.
+Transcripts print to stdout; no transcript files are saved automatically.
+Redirection saves to your chosen path, relative to the current directory.
+Progress and warnings go to stderr, leaving stdout suitable for redirection.
+Errors return a nonzero exit code without printing a partial transcript.
+
+By default Russian and English recognition are compared per chunk using average
+word confidence. This is a heuristic, not reliable language detection within a
+mixed-language sentence. Use `--language` to force a locale when needed.
+Long recordings are split into chunks of at most 50 seconds. Entries follow
+pauses of at least 0.8 seconds or processing boundaries, which may split words.
+They are not verified speaker turns. Apple Speech does not identify speakers.
+
+On first use, allow Reel in the macOS Speech Recognition permission prompt.
+If denied, enable it in System Settings > Privacy & Security > Speech Recognition.
+Apple may process the audio online. Existing files need no microphone permission.
+Long recordings can encounter Apple's service rate limits.
 
 ## Development
 

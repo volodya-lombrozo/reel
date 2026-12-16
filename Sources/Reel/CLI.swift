@@ -12,7 +12,8 @@ struct Reel: AsyncParsableCommand {
     abstract: "Record system audio and microphone input on macOS.",
     version: ReelVersion.current,
     subcommands: [
-      Start.self, Stop.self, Status.self, Last.self, Open.self, Version.self, Record.self,
+      Start.self, Stop.self, Status.self, Last.self, Open.self, Transcribe.self, Version.self,
+      Record.self,
     ]
   )
 }
@@ -48,6 +49,49 @@ struct Open: ParsableCommand {
 struct Version: ParsableCommand {
   static let configuration = CommandConfiguration(abstract: "Print the current Reel version.")
   func run() { print(ReelVersion.current) }
+}
+
+struct Transcribe: AsyncParsableCommand {
+  static let configuration = CommandConfiguration(
+    commandName: "text",
+    abstract: "Transcribe an audio file into timestamped dialogue entries.",
+    discussion: """
+      Compares Russian and English recognition per 50-second chunk unless --language is set.
+      Speaker identification is unavailable; entries follow pauses and processing boundaries.
+      Speech Recognition permission is required. Apple may process audio online.
+      Progress goes to stderr; transcript output goes to stdout.
+      """)
+
+  @Argument(help: "Audio file to transcribe. Defaults to the latest completed recording.")
+  var file: String?
+
+  @Flag(help: "Print structured JSON instead of text.")
+  var json = false
+
+  @Option(help: "Force a language locale, such as ru-RU or en-US.")
+  var language: String?
+
+  func input(recordings: Recordings = Recordings()) throws -> URL {
+    let url: URL
+    if let file = file {
+      let path = NSString(string: file).expandingTildeInPath
+      url = URL(fileURLWithPath: path).standardizedFileURL
+    } else {
+      url = try recordings.latest()
+    }
+    var directory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &directory),
+      !directory.boolValue, FileManager.default.isReadableFile(atPath: url.path)
+    else { throw SpeechFailure("Cannot read audio file: \(url.path)") }
+    return url
+  }
+
+  func run() async throws {
+    let url = try input()
+    let transcript = try await transcribe(
+      url: url, languages: language.map { [$0] } ?? ["ru-RU", "en-US"])
+    print(try render(transcript, json: json))
+  }
 }
 
 struct Record: AsyncParsableCommand {
