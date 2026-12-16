@@ -1,23 +1,27 @@
-.PHONY: build test test-native lint
+.PHONY: build install test test-native lint format
 
-# Override ARCH with amd64 or arm64 to build for another Mac architecture.
-ARCH ?= $(shell go env GOARCH)
-SWIFT_ARCH_amd64 = x86_64
-SWIFT_ARCH_arm64 = arm64
+ARCH ?= $(shell uname -m)
+SWIFT_ARCH = $(if $(filter amd64,$(ARCH)),x86_64,$(ARCH))
+PREFIX ?= $(HOME)/.local
+BINDIR ?= $(PREFIX)/bin
 
 build:
+	swift build -c release --arch $(SWIFT_ARCH)
 	mkdir -p bin
-	xcrun swiftc -swift-version 5 -parse-as-library -O -target $(SWIFT_ARCH_$(ARCH))-apple-macosx15.0 -module-cache-path /tmp/reel-swift-cache -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker native/Info.plist native/Capture.swift -o bin/reel-capture
-	codesign --force --sign - --identifier com.volodya-lombrozo.reel.capture bin/reel-capture
-	GOOS=darwin GOARCH=$(ARCH) go build -o bin/reel .
+	install -m 755 "$$(swift build -c release --arch $(SWIFT_ARCH) --show-bin-path)/reel" bin/reel
+	codesign --force --sign - --identifier com.volodya-lombrozo.reel bin/reel
+
+install: build
+	install -d "$(DESTDIR)$(BINDIR)"
+	install -m 755 bin/reel "$(DESTDIR)$(BINDIR)/reel"
 
 test:
-	go test ./...
+	swift test
+
+test-native: test
 
 lint:
-	golangci-lint run
+	xcrun swift-format lint --strict --recursive Sources Tests Package.swift
 
-test-native:
-	mkdir -p bin
-	xcrun swiftc -swift-version 5 -parse-as-library -D TESTING -module-cache-path /tmp/reel-swift-cache native/Capture.swift native/AudioTest.swift -o bin/audio-test
-	./bin/audio-test
+format:
+	xcrun swift-format format --in-place --recursive Sources Tests Package.swift

@@ -1,15 +1,8 @@
-# Go build and test output
+# Swift build output and local package state
+.build/
+.swiftpm/
 /bin/
 /dist/
-*.exe
-*.exe~
-*.test
-*.out
-coverage.*
-
-# Local workspace configuration
-go.work
-go.work.sum
 
 # macOS
 .DS_Store

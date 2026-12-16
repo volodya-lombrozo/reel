@@ -3,66 +3,60 @@
 Reel is a macOS command-line tool for recording system audio and microphone input
 into one audio file, designed to launch from Raycast.
 
+Current version: `0.1.0-dev`.
+
+## Installation
+
+Requires macOS 15 or later and Swift 6.0 or later (included with Xcode).
+Intel and Apple Silicon Macs are supported.
+
+```bash
+make install
+```
+
+This builds one standalone executable and installs it to `~/.local/bin/reel`.
+Add that directory to your shell's `PATH` once, for example in `~/.zshrc`:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Open a new shell to use `reel` from any directory.
+Use `make install PREFIX=/another/path` to install elsewhere.
+If an older Go installation exists, remove it or put `~/.local/bin` before it in `PATH`.
+
 ## Usage
 
-Start recording both audio sources in the background:
-
 ```bash
-reel start
+reel start    # Record both audio sources in the background
+reel status   # Print recording or idle
+reel stop     # Stop and print the saved file path
+reel version  # Print the current version (also: reel --version)
 ```
 
-Stop recording and print the saved file path:
-
-```bash
-reel stop
-```
-
-Check whether a recording is active:
-
-```bash
-reel status
-```
+On first use, allow microphone and screen/system audio recording access in
+System Settings > Privacy & Security. Permissions may be requested again after
+switching from the previous Go executable. No screen video is saved.
 
 ## Recordings
 
 Files are saved to `~/Movies/Reel/` with timestamped names,
-for example `2026-12-16_14-30-00-123456789.m4a`.
+for example `2026-12-16_14-30-00-a1b2c3d4.m4a`.
 Both sources are mixed into one audio track. Only one recording can run at a time.
-
-## Platform
-
-Requires macOS 15 or later on Intel (`amd64`) or Apple Silicon (`arm64`).
-Go handles the CLI; a Swift helper records audio using ScreenCaptureKit.
-
-On first use, allow microphone and screen/system audio recording access for
-your terminal or Raycast in System Settings > Privacy & Security.
-No screen video is saved.
+Background errors are logged to `~/.reel/recorder.log`.
+Temporary `.capture.mov` files remain alongside recordings if export fails.
 
 ## Development
 
-Uses [Cobra](https://github.com/spf13/cobra) for commands and
-[Testify](https://github.com/stretchr/testify) for tests.
-`main.go` is the entry point, `cmd/` defines commands, and `internal/reel/`
-controls the background recorder. `native/` contains the Swift helper.
-
-With Go 1.27 or later and Xcode command-line tools:
+Written in Swift using ScreenCaptureKit and Apple's
+[Argument Parser](https://github.com/apple/swift-argument-parser).
 
 ```bash
-make build
-make test
-make test-native
+make build   # Build bin/reel
+make test    # CLI, background control, and generated-audio tests
+make lint    # Check Swift formatting
+make format  # Apply Swift formatting
 ```
 
-Keep `bin/reel` and `bin/reel-capture` together and add `bin/` to your `PATH`.
-Build for another Mac architecture with `make build ARCH=arm64` or `ARCH=amd64`.
-Tests use a fake capture process and generated audio without recording live input.
-Background errors are logged to `~/.reel/recorder.log`; temporary `.capture.mov`
-files remain alongside recordings if export fails. Stopping finalizes the M4A file.
-
-With [golangci-lint](https://golangci-lint.run/) v2.15.0 installed:
-
-```bash
-golangci-lint run
-```
-
-Lint checks also run on pushes and pull requests to `main`.
+Tests do not capture live audio. Build for another Mac architecture with
+`make build ARCH=arm64` or `make build ARCH=x86_64`.
