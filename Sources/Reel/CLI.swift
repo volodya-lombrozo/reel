@@ -11,7 +11,9 @@ struct Reel: AsyncParsableCommand {
     commandName: "reel",
     abstract: "Record system audio and microphone input on macOS.",
     version: ReelVersion.current,
-    subcommands: [Start.self, Stop.self, Status.self, Version.self, Record.self]
+    subcommands: [
+      Start.self, Stop.self, Status.self, Last.self, Open.self, Version.self, Record.self,
+    ]
   )
 }
 
@@ -29,6 +31,18 @@ struct Stop: ParsableCommand {
 struct Status: ParsableCommand {
   static let configuration = CommandConfiguration(abstract: "Show whether a recording is active.")
   func run() throws { print(try Controller().status() ? "recording" : "idle") }
+}
+
+struct Last: ParsableCommand {
+  static let configuration = CommandConfiguration(
+    abstract: "Copy the latest recording file to the clipboard.")
+  func run() throws { print(try Recordings().copy().path) }
+}
+
+struct Open: ParsableCommand {
+  static let configuration = CommandConfiguration(
+    abstract: "Open the latest recording in the default app.")
+  func run() throws { try Recordings().open() }
 }
 
 struct Version: ParsableCommand {

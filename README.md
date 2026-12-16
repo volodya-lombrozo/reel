@@ -31,6 +31,8 @@ If an older Go installation exists, remove it or put `~/.local/bin` before it in
 reel start    # Record both audio sources in the background
 reel status   # Print recording or idle
 reel stop     # Stop and print the saved file path
+reel last     # Copy the latest recording file to the clipboard
+reel open     # Open the latest recording in the default app
 reel version  # Print the current version (also: reel --version)
 ```
 
@@ -43,6 +45,8 @@ switching from the previous Go executable. No screen video is saved.
 Files are saved to `~/Movies/Reel/` with timestamped names,
 for example `2026-12-16_14-30-00-a1b2c3d4.m4a`.
 Both sources are mixed into one audio track. Only one recording can run at a time.
+`last` and `open` select the most recently modified completed recording.
+Empty or unfinished files are skipped. `last` copies the file itself, ready to paste.
 Background errors are logged to `~/.reel/recorder.log`.
 Temporary `.capture.mov` files remain alongside recordings if export fails.
 
