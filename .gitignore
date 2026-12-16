@@ -1,0 +1,15 @@
+# Go build and test output
+/bin/
+/dist/
+*.exe
+*.exe~
+*.test
+*.out
+coverage.*
+
+# Local workspace configuration
+go.work
+go.work.sum
+
+# macOS
+.DS_Store
