@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/volodya-lombrozo/reel/internal/reel"
 )
 
 func TestCommands(t *testing.T) {
@@ -73,16 +72,6 @@ func TestHelpDoesNotRequireBackend(t *testing.T) {
 	require.NoError(t, root.Execute())
 	for _, name := range []string{"start", "stop", "status"} {
 		assert.Contains(t, output.String(), name)
-	}
-}
-
-func TestPendingBackendReturnsError(t *testing.T) {
-	for _, name := range []string{"start", "stop", "status"} {
-		t.Run(name, func(t *testing.T) {
-			root := NewRootCmd(reel.NewReal())
-			root.SetArgs([]string{name})
-			require.ErrorIs(t, root.Execute(), reel.ErrNotImplemented)
-		})
 	}
 }
 

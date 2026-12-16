@@ -17,6 +17,6 @@ func NewRootCmd(recorder reel.Reel) *cobra.Command {
 		SilenceErrors: true,
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.AddCommand(newStartCmd(recorder), newStopCmd(recorder), newStatusCmd(recorder))
+	root.AddCommand(newRecordCmd(), newStartCmd(recorder), newStopCmd(recorder), newStatusCmd(recorder))
 	return root
 }
