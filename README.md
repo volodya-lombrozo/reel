@@ -42,6 +42,29 @@ On first use, allow microphone and screen/system audio recording access in
 System Settings > Privacy & Security. Permissions may be requested again after
 switching from the previous Go executable. No screen video is saved.
 
+## Raycast commands
+
+Run `make install`, then open Raycast Settings > Extensions > Script Commands
+and use **Add Script Directory** to add this repository's `scripts/raycast` directory.
+Keep the repository at that location so Raycast can find the scripts.
+
+Three commands will appear:
+
+- **Reel Start Recording** starts recording system audio and microphone input.
+- **Reel Stop Recording** stops recording.
+- **Reel Transcribe Recording** runs `reel text --save` on the latest completed recording,
+  saves the transcript beside the audio, and copies the transcript's path to the clipboard.
+
+All three commands use Raycast's silent mode, so they do not open its output window.
+
+Stop the recording before transcribing it. Transcription uses the language selection
+and permissions described below; it does not identify speakers or translate languages.
+You can assign hotkeys to these commands in Raycast Settings.
+
+The scripts look for Reel in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`,
+then Raycast's `PATH`. If you installed Reel elsewhere, add its directory to the
+`PATH` setting in each script.
+
 ## Recordings
 
 Files are saved to `~/Movies/Reel/` with timestamped names,
@@ -59,6 +82,8 @@ Temporary `.capture.mov` files remain alongside recordings if export fails.
 ```bash
 reel text                                    # Latest completed recording
 reel text --json                             # Latest recording as JSON
+reel text --save                             # Save beside the audio and copy the saved path
+reel text --save --json                      # Save JSON beside the audio and copy the saved path
 reel text recording.m4a                       # Dialogue-style text
 reel text --json recording.m4a                # Structured JSON
 reel text recording.m4a > talk.txt            # Save text to a file
@@ -73,8 +98,12 @@ using the same rules as `last` and `open`. Empty files and unfinished exports ar
 Text output lists timestamped entries with `Speaker unknown`. JSON contains
 `source`, `duration` in seconds, a `dialogue` list, and segmentation metadata.
 Each entry has `start`, `end`, `text`, `language`, `confidence`, and `speaker: null`.
-Transcripts print to stdout; no transcript files are saved automatically.
+Transcripts print to stdout by default.
 Redirection saves to your chosen path, relative to the current directory.
+With `--save`, Reel writes a UTF-8 transcript beside the source audio using the same
+base name and a `.txt` extension (`.json` with `--json`). An existing transcript at
+that path is replaced. Reel then copies the absolute transcript path as plain text
+to the clipboard and prints that path instead of the transcript.
 Progress and warnings go to stderr, leaving stdout suitable for redirection.
 Errors return a nonzero exit code without printing a partial transcript.
 

@@ -1,3 +1,4 @@
+import AppKit
 import ArgumentParser
 import Foundation
 
@@ -60,6 +61,7 @@ struct Transcribe: AsyncParsableCommand {
       Speaker identification is unavailable; entries follow pauses and processing boundaries.
       Speech Recognition permission is required. Apple may process audio online.
       Progress goes to stderr; transcript output goes to stdout.
+      With --save, save beside the audio and print and copy the transcript path instead.
       """)
 
   @Argument(help: "Audio file to transcribe. Defaults to the latest completed recording.")
@@ -67,6 +69,9 @@ struct Transcribe: AsyncParsableCommand {
 
   @Flag(help: "Print structured JSON instead of text.")
   var json = false
+
+  @Flag(help: "Save beside the audio as .txt or .json and copy the saved path to the clipboard.")
+  var save = false
 
   @Option(help: "Force a language locale, such as ru-RU or en-US.")
   var language: String?
@@ -86,11 +91,30 @@ struct Transcribe: AsyncParsableCommand {
     return url
   }
 
+  func output(_ transcript: Transcript, from audio: URL, pasteboard: NSPasteboard = .general) throws
+    -> String
+  {
+    let text = try render(transcript, json: json)
+    guard save else { return text }
+    let destination = audio.deletingPathExtension().appendingPathExtension(json ? "json" : "txt")
+    guard destination.standardizedFileURL != audio.standardizedFileURL else {
+      throw SpeechFailure("Transcript path would overwrite the audio: \(audio.path)")
+    }
+    try (text + "\n").write(to: destination, atomically: true, encoding: .utf8)
+    pasteboard.clearContents()
+    guard pasteboard.setString(destination.path, forType: .string) else {
+      throw SpeechFailure(
+        "Transcript saved to \(destination.path), but its path could not be copied to the clipboard"
+      )
+    }
+    return destination.path
+  }
+
   func run() async throws {
     let url = try input()
     let transcript = try await transcribe(
       url: url, languages: language.map { [$0] } ?? ["ru-RU", "en-US"])
-    print(try render(transcript, json: json))
+    print(try output(transcript, from: url))
   }
 }
 

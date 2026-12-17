@@ -1,3 +1,4 @@
+import AppKit
 import ArgumentParser
 import XCTest
 
@@ -30,6 +31,10 @@ final class TranscriptTests: XCTestCase {
     let defaults = try XCTUnwrap(Reel.parseAsRoot(["text"]) as? Transcribe)
     XCTAssertNil(defaults.file)
     XCTAssertFalse(defaults.json)
+    XCTAssertFalse(defaults.save)
+    let saving = try XCTUnwrap(Reel.parseAsRoot(["text", "--save", "--json"]) as? Transcribe)
+    XCTAssertTrue(saving.save)
+    XCTAssertTrue(saving.json)
     let latestJSON = try XCTUnwrap(Reel.parseAsRoot(["text", "--json"]) as? Transcribe)
     XCTAssertNil(latestJSON.file)
     XCTAssertTrue(latestJSON.json)
@@ -51,5 +56,53 @@ final class TranscriptTests: XCTestCase {
     let command = try XCTUnwrap(Reel.parseAsRoot(["text", file.path]) as? Transcribe)
     let missingRecordings = Recordings(paths: Paths(home: file.appendingPathComponent("missing")))
     XCTAssertEqual(try command.input(recordings: missingRecordings), file)
+  }
+
+  func testSaveBesideAudioAndCopyPath() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let audio = directory.appendingPathComponent("a conversation.m4a")
+    try Data("audio".utf8).write(to: audio)
+    let transcript = Transcript(
+      source: audio.path, duration: 1,
+      dialogue: [Dialogue(start: 0, end: 1, language: "ru-RU", text: "Привет", confidence: 1)])
+    let pasteboard = NSPasteboard(name: NSPasteboard.Name(UUID().uuidString))
+    defer { pasteboard.releaseGlobally() }
+
+    for json in [false, true] {
+      let arguments = ["text", "--save"] + (json ? ["--json"] : [])
+      let command = try XCTUnwrap(Reel.parseAsRoot(arguments) as? Transcribe)
+      let destination = directory.appendingPathComponent(
+        json ? "a conversation.json" : "a conversation.txt")
+      try "old transcript".write(to: destination, atomically: true, encoding: .utf8)
+      XCTAssertEqual(
+        try command.output(transcript, from: audio, pasteboard: pasteboard), destination.path)
+      XCTAssertEqual(
+        try String(contentsOf: destination, encoding: .utf8),
+        try render(transcript, json: json) + "\n")
+      XCTAssertEqual(pasteboard.string(forType: .string), destination.path)
+    }
+    XCTAssertEqual(try String(contentsOf: audio, encoding: .utf8), "audio")
+  }
+
+  func testSaveFailurePreservesClipboard() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let audio = directory.appendingPathComponent("conversation.m4a")
+    let destination = directory.appendingPathComponent("conversation.txt")
+    try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+    let transcript = Transcript(source: audio.path, duration: 0, dialogue: [])
+    let pasteboard = NSPasteboard(name: NSPasteboard.Name(UUID().uuidString))
+    defer { pasteboard.releaseGlobally() }
+    pasteboard.setString("preserve this", forType: .string)
+
+    let stdout = try XCTUnwrap(Reel.parseAsRoot(["text"]) as? Transcribe)
+    XCTAssertEqual(try stdout.output(transcript, from: audio, pasteboard: pasteboard), "")
+    XCTAssertEqual(pasteboard.string(forType: .string), "preserve this")
+    let saving = try XCTUnwrap(Reel.parseAsRoot(["text", "--save"]) as? Transcribe)
+    XCTAssertThrowsError(try saving.output(transcript, from: audio, pasteboard: pasteboard))
+    XCTAssertEqual(pasteboard.string(forType: .string), "preserve this")
   }
 }
