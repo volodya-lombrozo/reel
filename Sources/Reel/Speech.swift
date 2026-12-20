@@ -129,8 +129,12 @@ func transcribe(url: URL, languages: [String]) async throws -> Transcript {
     }
     var candidates: [Candidate] = []
     var failures: [String] = []
-    for language in languages {
-      writeError("Recognizing \(timestamp(start))-\(timestamp(end)) [\(language)]...")
+    for (index, language) in languages.enumerated() {
+      let processed = start + (end - start) * Double(index) / Double(languages.count)
+      let percent = min(99, Int(processed / duration * 100))
+      writeError(
+        "Progress: \(percent)% - Recognizing \(timestamp(start))-\(timestamp(end)) [\(language)]..."
+      )
       do { candidates.append(try await Recognition(language: language).run(url: chunk)) } catch {
         failures.append("\(language): \(error.localizedDescription)")
       }

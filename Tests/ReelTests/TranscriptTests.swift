@@ -5,6 +5,35 @@ import XCTest
 @testable import Reel
 
 final class TranscriptTests: XCTestCase {
+  func testExistingTranscriptSkipsRecognitionAndPreservesFile() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let audio = directory.appendingPathComponent("discussion.m4a")
+    let saved = directory.appendingPathComponent("discussion.txt")
+    // Invalid audio makes this fail if the command reaches AVFoundation or Speech.
+    try Data("not audio".utf8).write(to: audio)
+    let text = "Existing transcript test fixture"
+    try text.write(to: saved, atomically: true, encoding: .utf8)
+    let before = try saved.resourceValues(forKeys: [.contentModificationDateKey])
+    let command = try Transcribe.parse([audio.path])
+    try await command.run()
+    let after = try saved.resourceValues(forKeys: [.contentModificationDateKey])
+    XCTAssertEqual(before.contentModificationDate, after.contentModificationDate)
+    XCTAssertEqual(try command.existingOutput(from: audio), text)
+
+    let pasteboard = NSPasteboard(name: NSPasteboard.Name(UUID().uuidString))
+    defer { pasteboard.releaseGlobally() }
+    let saving = try Transcribe.parse(["--save", audio.path])
+    XCTAssertEqual(try saving.existingOutput(from: audio, pasteboard: pasteboard), saved.path)
+    XCTAssertEqual(pasteboard.string(forType: .string), saved.path)
+    XCTAssertNil(try Transcribe.parse(["--force", audio.path]).existingOutput(from: audio))
+    XCTAssertNil(try Transcribe.parse(["--json", audio.path]).existingOutput(from: audio))
+
+    try Data().write(to: saved)
+    XCTAssertNil(try command.existingOutput(from: audio))
+  }
+
   func testPauseGroupingAndOffsets() throws {
     let candidate = Candidate(
       language: "ru-RU",

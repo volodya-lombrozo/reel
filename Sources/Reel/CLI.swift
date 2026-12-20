@@ -71,6 +71,7 @@ struct Transcribe: AsyncParsableCommand {
       Speech Recognition permission is required. Apple may process audio online.
       Progress goes to stderr; transcript output goes to stdout.
       With --save, save beside the audio and print and copy the transcript path instead.
+      Reuses an existing transcript in the requested format unless --force is set.
       """)
 
   @Argument(help: "Audio file to transcribe. Defaults to the latest completed recording.")
@@ -81,6 +82,9 @@ struct Transcribe: AsyncParsableCommand {
 
   @Flag(help: "Save beside the audio as .txt or .json and copy the saved path to the clipboard.")
   var save = false
+
+  @Flag(help: "Transcribe again even if a saved transcript already exists.")
+  var force = false
 
   @Option(help: "Force a language locale, such as ru-RU or en-US.")
   var language: String?
@@ -110,6 +114,10 @@ struct Transcribe: AsyncParsableCommand {
       throw SpeechFailure("Transcript path would overwrite the audio: \(audio.path)")
     }
     try (text + "\n").write(to: destination, atomically: true, encoding: .utf8)
+    return try copyTranscriptPath(destination, pasteboard: pasteboard)
+  }
+
+  func copyTranscriptPath(_ destination: URL, pasteboard: NSPasteboard) throws -> String {
     pasteboard.clearContents()
     guard pasteboard.setString(destination.path, forType: .string) else {
       throw SpeechFailure(
@@ -119,11 +127,41 @@ struct Transcribe: AsyncParsableCommand {
     return destination.path
   }
 
+  func existingOutput(from audio: URL, pasteboard: NSPasteboard = .general) throws -> String? {
+    guard !force else { return nil }
+    let destination = audio.deletingPathExtension().appendingPathExtension(json ? "json" : "txt")
+    guard destination.standardizedFileURL != audio.standardizedFileURL,
+      FileManager.default.fileExists(atPath: destination.path)
+    else { return nil }
+    let values = try destination.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+    guard values.isRegularFile == true, (values.fileSize ?? 0) > 0 else { return nil }
+    // Reading validates access even when --save only returns the path.
+    let text = try String(contentsOf: destination, encoding: .utf8)
+    let result = save ? try copyTranscriptPath(destination, pasteboard: pasteboard) : text
+    writeError(
+      "Using existing transcript for \(audio.lastPathComponent): \(destination.path). Skipping recognition. Use --force to transcribe again."
+    )
+    return result
+  }
+
   func run() async throws {
     let url = try input()
+    if let existing = try existingOutput(from: url) {
+      print(existing, terminator: existing.hasSuffix("\n") ? "" : "\n")
+      return
+    }
+    let lock = try TranscriptionLock()
+    defer { withExtendedLifetime(lock) {} }
+    // Another run may have finished between the first cache check and locking.
+    if let existing = try existingOutput(from: url) {
+      print(existing, terminator: existing.hasSuffix("\n") ? "" : "\n")
+      return
+    }
+    writeError("Transcribing \(url.lastPathComponent). This may take several minutes.")
     let transcript = try await transcribe(
       url: url, languages: language.map { [$0] } ?? ["ru-RU", "en-US"])
     print(try output(transcript, from: url))
+    writeError("Transcription complete (100%).")
   }
 }
 

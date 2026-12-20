@@ -56,7 +56,13 @@ Three commands will appear:
 - **Reel Transcribe Recording** runs `reel text --save` on the latest completed recording,
   saves the transcript beside the audio, and copies the transcript's path to the clipboard.
 
-All three commands use Raycast's silent mode, so they do not open its output window.
+All three commands use Raycast's silent mode. Transcription runs in the background
+and sends notifications when it starts, finishes, or fails. It does not open a
+progress window. Its diagnostic log is saved to `~/.reel/transcription.*`;
+failure notifications include the error and log path. Allow notifications for
+Script Editor in macOS notification settings if they do not appear.
+A second transcription fails immediately with an explanatory message while another
+is running, including one started from the terminal.
 
 Stop the recording before transcribing it. Transcription uses the language selection
 and permissions described below; it does not identify speakers or translate languages.
@@ -91,6 +97,7 @@ reel text recording.m4a > talk.txt            # Save text to a file
 reel text --json recording.m4a > talk.json     # Save JSON to a file
 reel text --language ru-RU recording.m4a       # Force Russian
 reel text --language en-US recording.m4a       # Force English
+reel text --force recording.m4a               # Regenerate an existing transcript
 ```
 
 Omitting the audio path selects the latest completed recording from `~/Movies/Reel/`,
@@ -102,10 +109,18 @@ Each entry has `start`, `end`, `text`, `language`, `confidence`, and `speaker: n
 Transcripts print to stdout by default.
 Redirection saves to your chosen path, relative to the current directory.
 With `--save`, Reel writes a UTF-8 transcript beside the source audio using the same
-base name and a `.txt` extension (`.json` with `--json`). An existing transcript at
-that path is replaced. Reel then copies the absolute transcript path as plain text
+base name and a `.txt` extension (`.json` with `--json`). An existing nonempty
+transcript in the requested format is reused immediately, with a message naming
+the recording. This skips Speech Recognition and works while another transcription
+is running. With `--save`, its path is copied again; otherwise its contents print.
+Use `--force` to regenerate it, including when changing the language option.
+Reel then copies the absolute transcript path as plain text
 to the clipboard and prints that path instead of the transcript.
 Progress and warnings go to stderr, leaving stdout suitable for redirection.
+Progress percentages count completed audio and language passes, rather than
+predicting remaining time. They update when each recognition request starts;
+an individual request may take up to 90 seconds. Completion reports 100% only
+after the transcript has been produced and, with `--save`, saved and copied.
 Errors return a nonzero exit code without printing a partial transcript.
 
 By default Russian and English recognition are compared per chunk using average
