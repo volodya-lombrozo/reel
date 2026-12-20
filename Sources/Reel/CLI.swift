@@ -37,8 +37,17 @@ struct Status: ParsableCommand {
 
 struct Last: ParsableCommand {
   static let configuration = CommandConfiguration(
-    abstract: "Copy the latest recording file to the clipboard.")
-  func run() throws { print(try Recordings().copy().path) }
+    abstract: "Copy the latest recording file, or print its saved transcript path.")
+
+  @Flag(name: .shortAndLong, help: "Print the saved .txt transcript path for the latest recording.")
+  var text = false
+
+  func output(recordings: Recordings = Recordings()) throws -> String {
+    if text { return try recordings.latestTranscript().path }
+    return try recordings.copy().path
+  }
+
+  func run() throws { print(try output()) }
 }
 
 struct Open: ParsableCommand {

@@ -33,6 +33,7 @@ reel start    # Record both audio sources in the background
 reel status   # Print recording or idle
 reel stop     # Stop and print the saved file path
 reel last     # Copy the latest recording file to the clipboard
+reel last --text # Print the latest recording's saved .txt transcript path (also: -t)
 reel open     # Open the latest recording in the default app
 reel text     # Transcribe the latest completed recording
 reel version  # Print the current version (also: reel --version)

@@ -40,6 +40,18 @@ struct Recordings {
     return latest.url
   }
 
+  func latestTranscript() throws -> URL {
+    let transcript = try latest().deletingPathExtension().appendingPathExtension("txt")
+    var directory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: transcript.path, isDirectory: &directory),
+      !directory.boolValue, FileManager.default.isReadableFile(atPath: transcript.path)
+    else {
+      throw CaptureError(
+        message: "No readable text transcript at \(transcript.path). Run reel text --save first.")
+    }
+    return transcript
+  }
+
   @discardableResult
   func copy(pasteboard: NSPasteboard = .general) throws -> URL {
     let file = try latest()

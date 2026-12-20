@@ -46,6 +46,40 @@ struct RecordingsTests {
         == expected.resolvingSymlinksInPath().path)
   }
 
+  @Test(arguments: ["--text", "-t"])
+  func lastTextPrintsSavedTranscriptPath(flag: String) throws {
+    let paths = try directory()
+    defer { try? FileManager.default.removeItem(at: paths.home) }
+    _ = try file("old.m4a", paths: paths, date: 1)
+    _ = try file("old.txt", paths: paths, date: 100, data: "Old transcript")
+    _ = try file("latest recording.m4a", paths: paths, date: 2)
+    let expected = try file("latest recording.txt", paths: paths, date: 3, data: "Привет мир")
+    let command = try Last.parse([flag])
+    #expect(try !Last.parse([]).text)
+    #expect(command.text)
+    let output = try command.output(recordings: Recordings(paths: paths))
+    #expect(
+      URL(fileURLWithPath: output).resolvingSymlinksInPath().path
+        == expected.resolvingSymlinksInPath().path)
+    #expect(!output.contains("Привет мир"))
+  }
+
+  @Test func lastTextDoesNotReturnAnOlderTranscript() throws {
+    let paths = try directory()
+    defer { try? FileManager.default.removeItem(at: paths.home) }
+    _ = try file("old.m4a", paths: paths, date: 1)
+    _ = try file("old.txt", paths: paths, date: 3)
+    _ = try file("latest.m4a", paths: paths, date: 2)
+    let command = try Last.parse(["--text"])
+    do {
+      _ = try command.output(recordings: Recordings(paths: paths))
+      Issue.record("Expected a missing transcript error")
+    } catch { #expect(error.localizedDescription.contains("reel text --save")) }
+    try FileManager.default.createDirectory(
+      at: paths.recordings.appendingPathComponent("latest.txt"), withIntermediateDirectories: false)
+    #expect(throws: (any Error).self) { try command.output(recordings: Recordings(paths: paths)) }
+  }
+
   @Test func copiesAFileURL() throws {
     let paths = try directory()
     defer { try? FileManager.default.removeItem(at: paths.home) }
