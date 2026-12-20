@@ -56,11 +56,13 @@ Three commands will appear:
 - **Reel Transcribe Recording** runs `reel text --save` on the latest completed recording,
   saves the transcript beside the audio, and copies the transcript's path to the clipboard.
 
-All three commands use Raycast's silent mode. Transcription runs in the background
-and sends notifications when it starts, finishes, or fails. It does not open a
-progress window. Its diagnostic log is saved to `~/.reel/transcription.*`;
-failure notifications include the error and log path. Allow notifications for
-Script Editor in macOS notification settings if they do not appear.
+All three commands use Raycast's silent mode and native HUD toasts, without
+macOS notification helpers. Transcription shows a toast when processing starts,
+when an existing transcript is reused, or when an immediate error occurs.
+Recognition runs in the background with its progress and result logged to
+`~/.reel/transcription.*`. Run the command again after processing to retrieve
+the saved transcript and copy its path. A background job cannot show a later
+native completion toast after its launching script has returned.
 A second transcription fails immediately with an explanatory message while another
 is running, including one started from the terminal.
 
