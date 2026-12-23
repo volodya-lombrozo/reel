@@ -36,6 +36,7 @@ reel last     # Copy the latest recording file to the clipboard
 reel last --text # Print the latest recording's saved .txt transcript path (also: -t)
 reel open     # Open the latest recording in the default app
 reel text     # Transcribe the latest completed recording
+reel progress # Show the active transcription or report that none is running
 reel version  # Print the current version (also: reel --version)
 ```
 
@@ -118,6 +119,11 @@ is running. With `--save`, its path is copied again; otherwise its contents prin
 Use `--force` to regenerate it, including when changing the language option.
 Reel then copies the absolute transcript path as plain text
 to the clipboard and prints that path instead of the transcript.
+Run `reel progress` in another terminal to see the current percentage, audio time
+range and language for a transcription started from the CLI or Raycast.
+Use `reel progress --follow` (or `-f`) to print changes until the worker stops.
+Ctrl+C stops the watcher and leaves the transcription running.
+
 Progress and warnings go to stderr, leaving stdout suitable for redirection.
 Progress percentages count completed audio and language passes, rather than
 predicting remaining time. They update when each recognition request starts;

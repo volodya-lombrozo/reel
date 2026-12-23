@@ -13,8 +13,9 @@ struct Reel: AsyncParsableCommand {
     abstract: "Record system audio and microphone input on macOS.",
     version: ReelVersion.current,
     subcommands: [
-      Start.self, Stop.self, Status.self, Last.self, Open.self, Transcribe.self, Version.self,
-      Record.self,
+      Start.self, Stop.self, Status.self, Last.self, Open.self, Transcribe.self,
+      TranscriptionProgress.self,
+      Version.self, Record.self,
     ]
   )
 }
@@ -157,9 +158,9 @@ struct Transcribe: AsyncParsableCommand {
       print(existing, terminator: existing.hasSuffix("\n") ? "" : "\n")
       return
     }
-    writeError("Transcribing \(url.lastPathComponent). This may take several minutes.")
+    lock.update("Transcribing \(url.lastPathComponent). This may take several minutes.")
     let transcript = try await transcribe(
-      url: url, languages: language.map { [$0] } ?? ["ru-RU", "en-US"])
+      url: url, languages: language.map { [$0] } ?? ["ru-RU", "en-US"], progress: lock.update)
     print(try output(transcript, from: url))
     writeError("Transcription complete (100%).")
   }

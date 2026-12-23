@@ -96,7 +96,9 @@ func authorize() async throws {
   }
 }
 
-func transcribe(url: URL, languages: [String]) async throws -> Transcript {
+func transcribe(url: URL, languages: [String], progress: (String) -> Void) async throws
+  -> Transcript
+{
   let supported = Set(SFSpeechRecognizer.supportedLocales().map(\.identifier))
   for language in languages where !supported.contains(language) {
     throw SpeechFailure("Unsupported language locale: \(language)")
@@ -132,7 +134,7 @@ func transcribe(url: URL, languages: [String]) async throws -> Transcript {
     for (index, language) in languages.enumerated() {
       let processed = start + (end - start) * Double(index) / Double(languages.count)
       let percent = min(99, Int(processed / duration * 100))
-      writeError(
+      progress(
         "Progress: \(percent)% - Recognizing \(timestamp(start))-\(timestamp(end)) [\(language)]..."
       )
       do { candidates.append(try await Recognition(language: language).run(url: chunk)) } catch {
