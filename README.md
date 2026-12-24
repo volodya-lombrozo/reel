@@ -162,10 +162,20 @@ An asterisk marks the default for this shell. The running model can differ if yo
 message and `reel progress` show the selected engine and whether Silero is enabled.
 Reusing a saved transcript skips recognition and loads no model.
 
-Run `reel model use` to choose an installed transcription model by number or
-name. Press Return without typing anything to cancel. Reel saves the choice in
-`~/.reel/default-model` for future CLI and Raycast transcriptions. Silero only
-detects speech, so it does not appear in the picker.
+Run `reel model install` to pick a model to download. Reel lists only missing
+models and saves the first verified transcription model as the default.
+Installing another model leaves that choice unchanged. Silero is optional
+and only detects speech, so it never counts as a transcription model.
+
+Run `reel model use` to choose among installed transcription models.
+Both commands use the same built-in terminal picker. Type to filter
+(for example, `lvt` matches `large-v3-turbo`), move with Up/Down, and press
+Enter to confirm. Escape or Ctrl+C cancels. Backspace
+removes a character and Ctrl+U clears the filter. No external picker is needed.
+
+With piped input or a basic terminal, Reel accepts a number or name and an
+empty line cancels. Reel saves the default in
+`~/.reel/default-model` for future CLI and Raycast transcriptions.
 
 You can also set the default directly. Use `--model` for a single run and
 `--force` to bypass a cached transcript when comparing models. Add `--save`

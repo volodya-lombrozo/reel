@@ -27,7 +27,19 @@ struct ModelUseTests {
     #expect(selected == .turbo)
     #expect(lines.contains { $0.contains("base") && $0.contains("current default") })
     #expect(!lines.contains { $0.contains("silero") })
-    #expect(try picker.choose(paths: paths, input: { "base" }, output: { _ in }) == .base)
+    var byName = ["base"].makeIterator()
+    #expect(try picker.choose(paths: paths, input: { byName.next() }, output: { _ in }) == .base)
+  }
+
+  @Test func acceptsLinkedModelsButNotBrokenLinks() throws {
+    let paths = try fixture([])
+    defer { try? FileManager.default.removeItem(at: paths.home) }
+    let target = paths.home.appendingPathComponent("model.bin")
+    try FileManager.default.createSymbolicLink(
+      at: WhisperModel.base.file(paths: paths), withDestinationURL: target)
+    #expect(!WhisperModel.base.installed(paths: paths))
+    try Data("model".utf8).write(to: target)
+    #expect(WhisperModel.base.installed(paths: paths))
   }
 
   @Test func persistsChoiceAndRespectsOverrides() throws {
@@ -58,5 +70,27 @@ struct ModelUseTests {
     #expect(throws: (any Error).self) {
       try picker.choose(paths: paths, input: { nil }, output: { _ in })
     }
+  }
+
+  @Test func firstTranscriptionModelBecomesDefaultEvenWithSilero() throws {
+    let paths = try fixture([.silero, .turbo])
+    defer { try? FileManager.default.removeItem(at: paths.home) }
+    #expect(try !WhisperModel.silero.selectIfOnlyTranscriber(paths: paths))
+    #expect(try WhisperModel.turbo.selectIfOnlyTranscriber(paths: paths))
+    try Data("base".utf8).write(to: WhisperModel.base.file(paths: paths))
+    #expect(try !WhisperModel.base.selectIfOnlyTranscriber(paths: paths))
+    #expect(WhisperSelection(override: nil, paths: paths).model == .turbo)
+  }
+
+  @Test func installWithoutNameOffersPickerIncludingSilero() throws {
+    let command = try #require(Reel.parseAsRoot(["model", "install"]) as? Model.Install)
+    #expect(command.name == nil)
+    var picker = ModelPicker(choices: [.base, .silero])
+    var lines: [String] = []
+    let result = try picker.choose(
+      interactive: false, input: { "silero" }, output: { lines.append($0) })
+    #expect(result == .silero)
+    #expect(lines.contains { $0.contains("voice detection only") })
+    #expect(!lines.contains { $0.contains("current default") })
   }
 }

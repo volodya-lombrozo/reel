@@ -7,21 +7,42 @@ struct Model: ParsableCommand {
     abstract: "Manage local whisper.cpp models.", subcommands: [Install.self, List.self, Use.self])
 
   struct Install: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Download and verify a model.")
-    @Argument(help: "Model name.") var name: WhisperModel
+    static let configuration = CommandConfiguration(
+      abstract: "Download and verify a model by name or choose one interactively.")
+    @Argument(help: "Model name.") var name: WhisperModel?
 
     func run() async throws {
-      let target = name.file()
-      if FileManager.default.fileExists(atPath: target.path) {
-        try name.verify(target)
+      let paths = Paths()
+      let model: WhisperModel
+      if let name {
+        model = name
       } else {
-        writeError("Downloading \(name.rawValue) (\(name.size))...")
-        let (download, response) = try await URLSession.shared.download(from: name.url)
+        let available = WhisperModel.allCases.filter { !$0.installed(paths: paths) }
+        guard !available.isEmpty else {
+          print("All models are installed. Run 'reel model use' to choose the default.")
+          return
+        }
+        var picker = ModelPicker(choices: available)
+        guard let choice = try picker.choose(interactive: ModelPicker.interactive) else {
+          print("Installation cancelled.")
+          return
+        }
+        model = choice
+      }
+      let target = model.file(paths: paths)
+      if FileManager.default.fileExists(atPath: target.path) {
+        try model.verify(target)
+      } else {
+        writeError("Downloading \(model.rawValue) (\(model.size))...")
+        let (download, response) = try await URLSession.shared.download(from: model.url)
         defer { try? FileManager.default.removeItem(at: download) }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-          throw SpeechFailure("Could not download \(name.rawValue).")
+          throw SpeechFailure("Could not download \(model.rawValue).")
         }
-        try name.install(download)
+        try model.install(download, paths: paths)
+        if try model.selectIfOnlyTranscriber(paths: paths) {
+          writeError("Saved default: Whisper \(model.rawValue)")
+        }
       }
       print(target.path)
     }
@@ -43,7 +64,7 @@ struct Model: ParsableCommand {
         }
         selected = model
       } else {
-        guard let choice = try choose(paths: paths) else {
+        guard let choice = try choose(paths: paths, interactive: ModelPicker.interactive) else {
           print("Default unchanged.")
           return
         }
@@ -59,7 +80,7 @@ struct Model: ParsableCommand {
     }
 
     func choose(
-      paths: Paths, input: () -> String? = { readLine() },
+      paths: Paths, interactive: Bool = false, input: () -> String? = { readLine() },
       output: (String) -> Void = writeError
     ) throws -> WhisperModel? {
       let choices = WhisperModel.allCases.filter { $0 != .silero && $0.installed(paths: paths) }
@@ -67,22 +88,8 @@ struct Model: ParsableCommand {
         throw ValidationError("No transcription models installed. Run 'reel model install base'.")
       }
       let current = WhisperModel.savedDefault(paths: paths)
-      output("Choose the default Whisper model:")
-      for (index, item) in choices.enumerated() {
-        let marker = item == current ? " (current default)" : ""
-        output("  \(index + 1)  \(item.rawValue)  \(item.size)\(marker)")
-      }
-      while true {
-        output("Enter a number or model name, or press Return to cancel:")
-        guard let line = input() else { return nil }
-        let value = line.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if value.isEmpty || value == "q" || value == "cancel" { return nil }
-        if let number = Int(value), (1...choices.count).contains(number) {
-          return choices[number - 1]
-        }
-        if let model = choices.first(where: { $0.rawValue == value }) { return model }
-        output("Choose one of the listed models.")
-      }
+      var picker = ModelPicker(choices: choices, current: current)
+      return try picker.choose(interactive: interactive, input: input, output: output)
     }
   }
 
@@ -174,7 +181,7 @@ enum WhisperModel: String, CaseIterable, ExpressibleByArgument {
   }
 
   func installed(paths: Paths) -> Bool {
-    let url = file(paths: paths)
+    let url = file(paths: paths).resolvingSymlinksInPath()
     return FileManager.default.isReadableFile(atPath: url.path)
       && (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
   }
@@ -186,6 +193,14 @@ enum WhisperModel: String, CaseIterable, ExpressibleByArgument {
       model != .silero
     else { return .base }
     return model
+  }
+
+  func selectIfOnlyTranscriber(paths: Paths) throws -> Bool {
+    guard self != .silero,
+      !Self.allCases.contains(where: { $0 != self && $0 != .silero && $0.installed(paths: paths) })
+    else { return false }
+    try saveDefault(paths: paths)
+    return true
   }
 
   func saveDefault(paths: Paths) throws {
