@@ -22,7 +22,7 @@ struct Dialogue: Encodable {
   let end: Double
   let language: String
   let text: String
-  let confidence: Double
+  let confidence: Double?
 
   enum CodingKeys: String, CodingKey { case start, end, language, text, confidence, speaker }
   func encode(to encoder: Encoder) throws {
@@ -41,8 +41,8 @@ struct Transcript: Encodable {
   let duration: Double
   let dialogue: [Dialogue]
   let speakerIdentification = "unavailable"
-  let segmentation = "pauses and processing boundaries; not verified speaker turns"
-  let languageSelection = "highest mean recognition confidence per chunk; heuristic"
+  var segmentation = "pauses and processing boundaries; not verified speaker turns"
+  var languageSelection = "highest mean recognition confidence per chunk; heuristic"
 }
 
 func dialogue(from candidate: Candidate, offset: Double) -> [Dialogue] {

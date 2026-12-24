@@ -73,6 +73,9 @@ struct AudioTests {
       try check(tracks.count == 1, "Expected one mixed audio track")
       let duration = try await asset.load(.duration).seconds
       try check(duration > 0.9 && duration < 1.2, "Unexpected recording duration: \(duration)")
+      let mono = try await Whisper.audio(path)
+      #expect(abs(Double(mono.count) / 16000 - duration) < 0.05)
+      #expect(mono.contains { abs($0) > 0.01 })
       let file = try AVAudioFile(forReading: path)
       let pcm = AVAudioPCMBuffer(
         pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))!

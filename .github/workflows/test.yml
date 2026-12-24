@@ -23,3 +23,14 @@ jobs:
           "$RUNNER_TEMP/reel/bin/reel" version
           "$RUNNER_TEMP/reel/bin/reel" --help
           "$RUNNER_TEMP/reel/bin/reel" text --help
+          "$RUNNER_TEMP/reel/bin/reel" model list
+          if otool -L "$RUNNER_TEMP/reel/bin/reel" | grep -E 'lib(whisper|ggml)'; then
+            echo "Whisper must be linked statically"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/empty-home"
+          export CFFIXED_USER_HOME="$RUNNER_TEMP/empty-home"
+          if "$RUNNER_TEMP/reel/bin/reel" text --model base README.md 2> "$RUNNER_TEMP/model-error"; then
+            exit 1
+          fi
+          grep -F 'reel model install base' "$RUNNER_TEMP/model-error"

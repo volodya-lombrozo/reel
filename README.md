@@ -2,20 +2,24 @@
 
 Reel is a macOS command-line tool for recording system audio and microphone input
 into one audio file, designed to launch from Raycast.
-It can also transcribe existing recordings into text or JSON using Apple Speech.
+It can also transcribe existing recordings into text or JSON using Apple Speech or optional local whisper.cpp.
 
 Current version: `0.1.0-dev`.
 
 ## Installation
 
-Requires macOS 15 or later and Swift 6.0 or later (included with Xcode).
+Reel runs on macOS 15 or later. Building from source requires Swift 6.0 or later
+(included with Xcode) and CMake (`brew install cmake`).
 Intel and Apple Silicon Macs are supported.
 
 ```bash
 make install
 ```
 
-This builds one standalone executable and installs it to `~/.local/bin/reel`.
+The first build downloads the pinned whisper.cpp source, verifies its SHA-256
+checksum, and compiles the library into `~/.local/bin/reel`. The installed
+executable runs without CMake, Xcode or a separate Whisper installation.
+Speech models are downloaded separately with `reel model install`.
 Add that directory to your shell's `PATH` once, for example in `~/.zshrc`:
 
 ```bash
@@ -36,6 +40,7 @@ reel last     # Copy the latest recording file to the clipboard
 reel last --text # Print the latest recording's saved .txt transcript path (also: -t)
 reel open     # Open the latest recording in the default app
 reel text     # Transcribe the latest completed recording
+reel model list # List available and installed local models
 reel progress # Show the active transcription or report that none is running
 reel version  # Print the current version (also: reel --version)
 ```
@@ -87,7 +92,7 @@ Temporary `.capture.mov` files remain alongside recordings if export fails.
 
 ## Transcription
 
-`reel text` uses Apple's built-in Speech framework and requires no additional libraries.
+By default, `reel text` uses Apple's built-in Speech framework and requires no additional libraries.
 
 ```bash
 reel text                                    # Latest completed recording
@@ -119,17 +124,20 @@ is running. With `--save`, its path is copied again; otherwise its contents prin
 Use `--force` to regenerate it, including when changing the language option.
 Reel then copies the absolute transcript path as plain text
 to the clipboard and prints that path instead of the transcript.
-Run `reel progress` in another terminal to see the current percentage, audio time
-range and language for a transcription started from the CLI or Raycast.
+
+Run `reel progress` in another terminal to see progress for a transcription
+started from the CLI or Raycast. Apple Speech also shows the time range and language.
 Use `reel progress --follow` (or `-f`) to print changes until the worker stops.
 Ctrl+C stops the watcher and leaves the transcription running.
 
 Progress and warnings go to stderr, leaving stdout suitable for redirection.
-Progress percentages count completed audio and language passes, rather than
-predicting remaining time. They update when each recognition request starts;
-an individual request may take up to 90 seconds. Completion reports 100% only
+Apple Speech percentages count completed audio and language passes. They update
+when each recognition request starts. An individual request may take up to 90 seconds.
+Both engines report 100% only
 after the transcript has been produced and, with `--save`, saved and copied.
 Errors return a nonzero exit code without printing a partial transcript.
+
+### Apple Speech
 
 By default Russian and English recognition are compared per chunk using average
 word confidence. This is a heuristic, not reliable language detection within a
@@ -142,6 +150,41 @@ On first use, allow Reel in the macOS Speech Recognition permission prompt.
 If denied, enable it in System Settings > Privacy & Security > Speech Recognition.
 Apple may process the audio online. Existing files need no microphone permission.
 Long recordings can encounter Apple's service rate limits.
+
+### Local transcription with whisper.cpp
+
+Reel links [whisper.cpp](https://github.com/ggml-org/whisper.cpp) directly.
+Download a model once, then transcribe offline without Apple Speech permission
+or an API key. Only the install command downloads models.
+
+```bash
+reel model list
+reel model install base             # 141 MiB, multilingual
+reel model install silero           # Optional voice detection, 864 KiB
+reel text --whisper --save          # Uses Base by default
+reel progress -f                    # Watch from another terminal
+```
+
+For a larger model, install Turbo and select it by name. The `--model` option
+implies `--whisper`. Use `--force` to bypass a cached transcript when comparing
+models. Add `--save` only if you want to replace that transcript on success.
+
+```bash
+reel model install large-v3-turbo   # 1.51 GiB
+reel text --model large-v3-turbo --force recording.m4a
+reel text --model base --language ru-RU --json recording.m4a
+```
+
+Reel verifies downloaded models against pinned SHA-256 checksums before
+installing them in `~/.reel/models/`. Repeating an install verifies the existing
+file. To use another local ggml model, set `REEL_WHISPER_MODEL` to its path and
+run `reel text --whisper`. An explicit `--model` takes precedence.
+
+Reel uses `ggml-silero-v6.2.0.bin` automatically when present to skip silence.
+Rename or move that file to disable voice detection. With Silero, progress
+percentages refer to detected speech. Whisper detects one language per recording
+unless you specify `--language`. JSON uses Whisper segment boundaries and language
+codes, with `null` for confidence.
 
 ## Development
 

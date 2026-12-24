@@ -14,7 +14,7 @@ struct Reel: AsyncParsableCommand {
     version: ReelVersion.current,
     subcommands: [
       Start.self, Stop.self, Status.self, Last.self, Open.self, Transcribe.self,
-      TranscriptionProgress.self,
+      TranscriptionProgress.self, Model.self,
       Version.self, Record.self,
     ]
   )
@@ -67,9 +67,10 @@ struct Transcribe: AsyncParsableCommand {
     commandName: "text",
     abstract: "Transcribe an audio file into timestamped dialogue entries.",
     discussion: """
-      Compares Russian and English recognition per 50-second chunk unless --language is set.
+      Apple Speech compares Russian and English per chunk unless --language is set.
       Speaker identification is unavailable; entries follow pauses and processing boundaries.
-      Speech Recognition permission is required. Apple may process audio online.
+      Apple Speech requires permission and may process audio online.
+      With --whisper, whisper.cpp works locally and detects one language per recording.
       Progress goes to stderr; transcript output goes to stdout.
       With --save, save beside the audio and print and copy the transcript path instead.
       Reuses an existing transcript in the requested format unless --force is set.
@@ -86,6 +87,19 @@ struct Transcribe: AsyncParsableCommand {
 
   @Flag(help: "Transcribe again even if a saved transcript already exists.")
   var force = false
+
+  @Flag(help: "Use local whisper.cpp with ~/.reel/models/ggml-base.bin or REEL_WHISPER_MODEL.")
+  var whisper = false
+
+  @Option(help: "Use an installed Whisper model (base or large-v3-turbo). Implies --whisper.")
+  var model: WhisperModel?
+
+  func validate() throws {
+    if model == .silero {
+      throw ValidationError(
+        "Silero detects speech. Select base or large-v3-turbo for transcription.")
+    }
+  }
 
   @Option(help: "Force a language locale, such as ru-RU or en-US.")
   var language: String?
@@ -159,8 +173,14 @@ struct Transcribe: AsyncParsableCommand {
       return
     }
     lock.update("Transcribing \(url.lastPathComponent). This may take several minutes.")
-    let transcript = try await transcribe(
-      url: url, languages: language.map { [$0] } ?? ["ru-RU", "en-US"], progress: lock.update)
+    let transcript: Transcript
+    if whisper || model != nil {
+      transcript = try await Whisper.transcribe(
+        url: url, model: model, language: language, lock: lock)
+    } else {
+      transcript = try await transcribe(
+        url: url, languages: language.map { [$0] } ?? ["ru-RU", "en-US"], progress: lock.update)
+    }
     print(try output(transcript, from: url))
     writeError("Transcription complete (100%).")
   }

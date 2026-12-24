@@ -1,0 +1,4 @@
+module CWhisper [system] {
+  header "../../.build/native/include/whisper.h"
+  export *
+}
