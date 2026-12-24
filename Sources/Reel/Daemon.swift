@@ -6,15 +6,6 @@ protocol RecordingSession {
   func stop() async throws
 }
 
-struct NativeSession: RecordingSession {
-  let recorder: Recorder
-  init(destination: URL) throws {
-    recorder = Recorder(audio: try AudioWriter(destination: destination))
-  }
-  func start() async throws { try await recorder.start() }
-  func stop() async throws { try await recorder.stop() }
-}
-
 struct Daemon {
   let paths: Paths
   let capture: (URL) throws -> RecordingSession

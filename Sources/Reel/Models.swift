@@ -4,7 +4,7 @@ import Foundation
 
 struct Model: ParsableCommand {
   static let configuration = CommandConfiguration(
-    abstract: "Manage local whisper.cpp models.", subcommands: [Install.self, List.self])
+    abstract: "Manage local whisper.cpp models.", subcommands: [Install.self, List.self, Use.self])
 
   struct Install: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Download and verify a model.")
@@ -27,15 +27,123 @@ struct Model: ParsableCommand {
     }
   }
 
-  struct List: ParsableCommand {
+  struct Use: ParsableCommand {
     static let configuration = CommandConfiguration(
-      abstract: "Show available and installed models.")
-    func run() {
-      for model in WhisperModel.allCases {
-        let installed = FileManager.default.isReadableFile(atPath: model.file().path)
-        print("\(model.rawValue)\t\(model.size)\t\(installed ? "installed" : "available")")
+      abstract: "Set the default Whisper model or choose one interactively.")
+
+    @Argument(help: "Installed transcription model (base or large-v3-turbo).")
+    var name: String?
+
+    func run() throws {
+      let paths = Paths()
+      let selected: WhisperModel
+      if let name {
+        guard let model = WhisperModel(rawValue: name), model != .silero else {
+          throw ValidationError("Choose base or large-v3-turbo. Silero only detects speech.")
+        }
+        selected = model
+      } else {
+        guard let choice = try choose(paths: paths) else {
+          print("Default unchanged.")
+          return
+        }
+        selected = choice
+      }
+      try selected.saveDefault(paths: paths)
+      print("Saved default: Whisper \(selected.rawValue)")
+      if ProcessInfo.processInfo.environment["REEL_WHISPER_MODEL"] != nil {
+        writeError(
+          "REEL_WHISPER_MODEL overrides the saved default. Run 'unset REEL_WHISPER_MODEL' to use it in this shell."
+        )
       }
     }
+
+    func choose(
+      paths: Paths, input: () -> String? = { readLine() },
+      output: (String) -> Void = writeError
+    ) throws -> WhisperModel? {
+      let choices = WhisperModel.allCases.filter { $0 != .silero && $0.installed(paths: paths) }
+      guard !choices.isEmpty else {
+        throw ValidationError("No transcription models installed. Run 'reel model install base'.")
+      }
+      let current = WhisperModel.savedDefault(paths: paths)
+      output("Choose the default Whisper model:")
+      for (index, item) in choices.enumerated() {
+        let marker = item == current ? " (current default)" : ""
+        output("  \(index + 1)  \(item.rawValue)  \(item.size)\(marker)")
+      }
+      while true {
+        output("Enter a number or model name, or press Return to cancel:")
+        guard let line = input() else { return nil }
+        let value = line.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if value.isEmpty || value == "q" || value == "cancel" { return nil }
+        if let number = Int(value), (1...choices.count).contains(number) {
+          return choices[number - 1]
+        }
+        if let model = choices.first(where: { $0.rawValue == value }) { return model }
+        output("Choose one of the listed models.")
+      }
+    }
+  }
+
+  struct List: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      abstract: "Show the default model, installed models and active transcription.")
+
+    func run() throws {
+      print(WhisperSelection().listing(current: try TranscriptionProgress.current()))
+    }
+  }
+}
+
+// Resolve once so the CLI and the native engine always refer to the same file.
+struct WhisperSelection {
+  let path: String
+  let model: WhisperModel?
+  let paths: Paths
+  let overridden: Bool
+
+  init(
+    requested: WhisperModel? = nil,
+    override: String? = ProcessInfo.processInfo.environment["REEL_WHISPER_MODEL"],
+    paths: Paths = Paths()
+  ) {
+    self.paths = paths
+    overridden = requested == nil && override != nil
+    let selected =
+      requested?.file(paths: paths).path ?? override
+      ?? WhisperModel.savedDefault(paths: paths).file(paths: paths).path
+    path = selected
+    model = WhisperModel.allCases.first { $0 != .silero && $0.file(paths: paths).path == selected }
+  }
+
+  var name: String { model?.rawValue ?? path }
+
+  func listing(current: String? = nil) -> String {
+    func row(_ name: String, _ size: String, _ status: String, _ role: String) -> String {
+      [
+        name.padding(toLength: 16, withPad: " ", startingAt: 0),
+        size.padding(toLength: 10, withPad: " ", startingAt: 0),
+        status.padding(toLength: 11, withPad: " ", startingAt: 0), role,
+      ]
+      .joined(separator: "  ").trimmingCharacters(in: .whitespaces)
+    }
+    let source = overridden ? " (REEL_WHISPER_MODEL)" : ""
+    let missing = FileManager.default.isReadableFile(atPath: path) ? "" : " (unavailable)"
+    var lines = [
+      "Default model: Whisper \(name)\(source)\(missing)",
+      "Running now:   \(current ?? "No transcription running")",
+      "",
+      "  " + row("MODEL", "SIZE", "STATUS", "ROLE"),
+    ]
+    for item in WhisperModel.allCases {
+      let installed = item.installed(paths: paths)
+      let role = item == .silero ? "voice detection" : (item == model ? "default" : "")
+      let marker = item == model ? "* " : "  "
+      lines.append(
+        marker + row(item.rawValue, item.size, installed ? "installed" : "available", role))
+    }
+    return lines.joined(separator: "\n")
   }
 }
 
@@ -63,6 +171,31 @@ enum WhisperModel: String, CaseIterable, ExpressibleByArgument {
 
   func file(paths: Paths = Paths()) -> URL {
     paths.state.appendingPathComponent("models").appendingPathComponent(filename)
+  }
+
+  func installed(paths: Paths) -> Bool {
+    let url = file(paths: paths)
+    return FileManager.default.isReadableFile(atPath: url.path)
+      && (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+  }
+
+  static func savedDefault(paths: Paths) -> WhisperModel {
+    let url = paths.state.appendingPathComponent("default-model")
+    guard let text = try? String(contentsOf: url, encoding: .utf8),
+      let model = WhisperModel(rawValue: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+      model != .silero
+    else { return .base }
+    return model
+  }
+
+  func saveDefault(paths: Paths) throws {
+    guard self != .silero else { throw ValidationError("Silero only detects speech.") }
+    guard installed(paths: paths) else {
+      throw ValidationError("Run 'reel model install \(rawValue)' before selecting this model.")
+    }
+    try (rawValue + "\n").write(
+      to: paths.state.appendingPathComponent("default-model"),
+      atomically: true, encoding: .utf8)
   }
 
   func verify(_ file: URL) throws {

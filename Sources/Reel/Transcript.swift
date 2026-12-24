@@ -1,6 +1,6 @@
 import Foundation
 
-struct Word: Codable {
+struct Word {
   let text: String
   let start: Double
   let duration: Double

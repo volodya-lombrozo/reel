@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := build
-.PHONY: build install test test-native lint format
+.PHONY: build install test lint format
 
 ARCH ?= $(shell uname -m)
 SWIFT_ARCH = $(if $(filter amd64,$(ARCH)),x86_64,$(ARCH))
@@ -24,8 +24,6 @@ install: build
 
 test: $(WHISPER_LIB)
 	swift test --arch $(SWIFT_ARCH)
-
-test-native: test
 
 lint:
 	xcrun swift-format lint --strict --recursive Sources Tests Package.swift

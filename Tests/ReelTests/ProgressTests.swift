@@ -19,10 +19,13 @@ struct ProgressTests {
     do {
       let worker = try TranscriptionLock(paths: paths)
       defer { withExtendedLifetime(worker) {} }
-      worker.update("Transcribing sample.m4a.")
-      #expect(try TranscriptionProgress.current(paths: paths) == "Transcribing sample.m4a.")
+      worker.begin(paths.home.appendingPathComponent("sample.m4a"), using: "Whisper large-v3-turbo")
+      #expect(
+        try TranscriptionProgress.current(paths: paths)
+          == "Transcribing sample.m4a with Whisper large-v3-turbo.")
       worker.update("Progress: 45%")
-      #expect(try TranscriptionProgress.current(paths: paths) == "Progress: 45%")
+      #expect(
+        try TranscriptionProgress.current(paths: paths) == "Whisper large-v3-turbo | Progress: 45%")
       #expect(throws: (any Error).self) { try TranscriptionLock(paths: paths) }
     }
     #expect(!FileManager.default.fileExists(atPath: paths.transcriptionProgress.path))
@@ -30,17 +33,14 @@ struct ProgressTests {
     #expect(try TranscriptionProgress.current(paths: paths) == nil)
   }
 
-  @Test func readsActiveRaycastLogFromBeforeUpgrade() throws {
+  @Test func ignoresUnrelatedRaycastLogsBeforeFirstUpdate() throws {
     let paths = Paths(
       home: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
     defer { try? FileManager.default.removeItem(at: paths.home) }
     let worker = try TranscriptionLock(paths: paths)
     defer { withExtendedLifetime(worker) {} }
     let log = paths.state.appendingPathComponent("transcription.aB1234")
-    let contents = "Transcribing test.m4a\nProgress: 1%\nProgress: 5%\nWarning: low confidence\n"
-    try Data(contents.utf8).write(to: log)
-    #expect(try TranscriptionProgress.current(paths: paths) == "Progress: 5%")
-    try Data((contents + "Transcription complete (100%).\n").utf8).write(to: log)
+    try Data("Transcribing old.m4a\nProgress: 5%\n".utf8).write(to: log)
     #expect(try TranscriptionProgress.current(paths: paths) == "Transcription in progress.")
   }
 }

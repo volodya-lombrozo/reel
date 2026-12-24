@@ -30,7 +30,7 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/empty-home"
           export CFFIXED_USER_HOME="$RUNNER_TEMP/empty-home"
-          if "$RUNNER_TEMP/reel/bin/reel" text --model base README.md 2> "$RUNNER_TEMP/model-error"; then
+          if "$RUNNER_TEMP/reel/bin/reel" text --force README.md 2> "$RUNNER_TEMP/model-error"; then
             exit 1
           fi
           grep -F 'reel model install base' "$RUNNER_TEMP/model-error"

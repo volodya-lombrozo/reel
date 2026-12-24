@@ -1,17 +1,19 @@
 import AVFoundation
+import Accelerate
 import CWhisper
 import Foundation
 
 enum Whisper {
-  static func transcribe(url: URL, model: WhisperModel?, language: String?, lock: TranscriptionLock)
+  static func transcribe(
+    url: URL, model: WhisperModel?, language: String?, detectSpeech: Bool, lock: TranscriptionLock
+  )
     async throws -> Transcript
   {
-    let path =
-      model?.file().path ?? ProcessInfo.processInfo.environment["REEL_WHISPER_MODEL"]
-      ?? WhisperModel.base.file().path
+    let selection = WhisperSelection(requested: model)
+    let path = selection.path
     guard FileManager.default.isReadableFile(atPath: path) else {
       throw SpeechFailure(
-        "Cannot read \(path). Run 'reel model install \((model ?? .base).rawValue)' or check REEL_WHISPER_MODEL."
+        "Cannot read \(path). Run 'reel model install \((selection.model ?? .base).rawValue)' or check REEL_WHISPER_MODEL."
       )
     }
     let code =
@@ -20,8 +22,13 @@ enum Whisper {
     guard code == "auto" || whisper_lang_id(code) >= 0 else {
       throw SpeechFailure("Unsupported Whisper language: \(code)")
     }
+    let vad = WhisperModel.silero.file().path
+    let useSilero = detectSpeech && FileManager.default.isReadableFile(atPath: vad)
+    lock.begin(
+      url,
+      using: "Whisper \(selection.name) (\(useSilero ? "Silero enabled" : "voice detection off"))")
     lock.update("Progress: 0% - Preparing audio for whisper.cpp")
-    let samples = try await audio(url)
+    var samples = try await audio(url)
     whisper_log_set(
       { level, text, _ in
         if level == GGML_LOG_LEVEL_ERROR, let text { writeError(String(cString: text)) }
@@ -36,9 +43,14 @@ enum Whisper {
     params.print_progress = false
     params.print_realtime = false
     params.print_timestamps = false
-    let vad = WhisperModel.silero.file().path
-    params.vad = FileManager.default.isReadableFile(atPath: vad)
-    if params.vad { lock.update("Progress: 0% - Detecting speech with Silero") }
+    params.vad = useSilero
+    if params.vad {
+      if prepareForDetection(&samples) {
+        // Keep soft syllables near the detected speech boundaries.
+        params.vad_params.speech_pad_ms = 250
+      }
+      lock.update("Progress: 0% - Detecting speech with Silero")
+    }
     params.progress_callback = { _, _, percent, data in
       guard let data else { return }
       let worker = Unmanaged<TranscriptionLock>.fromOpaque(data).takeUnretainedValue()
@@ -86,6 +98,17 @@ enum Whisper {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty, start < end else { return nil }
     return Dialogue(start: start, end: end, language: language, text: trimmed, confidence: nil)
+  }
+
+  // Raise quiet recordings in memory before Silero decides which speech to keep.
+  // Leave near-silence alone and cap gain to avoid amplifying background noise excessively.
+  static func prepareForDetection(_ samples: inout [Float]) -> Bool {
+    guard !samples.isEmpty else { return false }
+    let peak = vDSP.maximumMagnitude(samples)
+    guard peak >= 0.001, peak < 0.1 else { return false }
+    let gain = min(32, 0.5 / peak)
+    vDSP.multiply(gain, samples, result: &samples)
+    return true
   }
 
   static func audio(_ url: URL) async throws -> [Float] {

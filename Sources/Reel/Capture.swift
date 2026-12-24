@@ -1,5 +1,4 @@
 import AVFoundation
-import CoreGraphics
 import Foundation
 import ScreenCaptureKit
 
@@ -122,12 +121,11 @@ final class AudioWriter {
   }
 }
 
-@available(macOS 15.0, *)
-final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
-  let audio: AudioWriter
-  var stream: SCStream?
+final class Recorder: NSObject, RecordingSession, SCStreamOutput, SCStreamDelegate {
+  private let audio: AudioWriter
+  private var stream: SCStream?
 
-  init(audio: AudioWriter) { self.audio = audio }
+  init(destination: URL) throws { audio = try AudioWriter(destination: destination) }
 
   func start() async throws {
     guard await AVCaptureDevice.requestAccess(for: .audio) else {

@@ -2,7 +2,7 @@
 
 Reel is a macOS command-line tool for recording system audio and microphone input
 into one audio file, designed to launch from Raycast.
-It can also transcribe existing recordings into text or JSON using Apple Speech or optional local whisper.cpp.
+It can also transcribe existing recordings into text or JSON locally with whisper.cpp or optionally with Apple Speech.
 
 Current version: `0.1.0-dev`.
 
@@ -26,7 +26,8 @@ Add that directory to your shell's `PATH` once, for example in `~/.zshrc`:
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Open a new shell to use `reel` from any directory.
+Open a new shell to use `reel` from any directory. For local transcription,
+install the default multilingual model once with `reel model install base`.
 Use `make install PREFIX=/another/path` to install elsewhere.
 If an older Go installation exists, remove it or put `~/.local/bin` before it in `PATH`.
 
@@ -40,7 +41,8 @@ reel last     # Copy the latest recording file to the clipboard
 reel last --text # Print the latest recording's saved .txt transcript path (also: -t)
 reel open     # Open the latest recording in the default app
 reel text     # Transcribe the latest completed recording
-reel model list # List available and installed local models
+reel model list # Show the default model and any active transcription
+reel model use  # Choose an installed model as the default
 reel progress # Show the active transcription or report that none is running
 reel version  # Print the current version (also: reel --version)
 ```
@@ -51,7 +53,7 @@ switching from the previous Go executable. No screen video is saved.
 
 ## Raycast commands
 
-Run `make install`, then open Raycast Settings > Extensions > Script Commands
+Run `make install` and `reel model install base`, then open Raycast Settings > Extensions > Script Commands
 and use **Add Script Directory** to add this repository's `scripts/raycast` directory.
 Keep the repository at that location so Raycast can find the scripts.
 
@@ -92,10 +94,14 @@ Temporary `.capture.mov` files remain alongside recordings if export fails.
 
 ## Transcription
 
-By default, `reel text` uses Apple's built-in Speech framework and requires no additional libraries.
+Both `reel text` and Raycast use local Whisper by default. Install Base once
+with `reel model install base`. If the model is missing, Reel reports how to
+install it. It only uses Apple Speech when you pass `--apple`.
 
 ```bash
 reel text                                    # Latest completed recording
+reel text --apple                            # Use Apple Speech explicitly
+reel text --no-vad                           # Skip voice detection for quiet audio
 reel text --json                             # Latest recording as JSON
 reel text --save                             # Save beside the audio and copy the saved path
 reel text --save --json                      # Save JSON beside the audio and copy the saved path
@@ -121,7 +127,7 @@ base name and a `.txt` extension (`.json` with `--json`). An existing nonempty
 transcript in the requested format is reused immediately, with a message naming
 the recording. This skips Speech Recognition and works while another transcription
 is running. With `--save`, its path is copied again; otherwise its contents print.
-Use `--force` to regenerate it, including when changing the language option.
+Use `--force` to regenerate it, including when switching engines, models, or languages.
 Reel then copies the absolute transcript path as plain text
 to the clipboard and prints that path instead of the transcript.
 
@@ -137,20 +143,6 @@ Both engines report 100% only
 after the transcript has been produced and, with `--save`, saved and copied.
 Errors return a nonzero exit code without printing a partial transcript.
 
-### Apple Speech
-
-By default Russian and English recognition are compared per chunk using average
-word confidence. This is a heuristic, not reliable language detection within a
-mixed-language sentence. Use `--language` to force a locale when needed.
-Long recordings are split into chunks of at most 50 seconds. Entries follow
-pauses of at least 0.8 seconds or processing boundaries, which may split words.
-They are not verified speaker turns. Apple Speech does not identify speakers.
-
-On first use, allow Reel in the macOS Speech Recognition permission prompt.
-If denied, enable it in System Settings > Privacy & Security > Speech Recognition.
-Apple may process the audio online. Existing files need no microphone permission.
-Long recordings can encounter Apple's service rate limits.
-
 ### Local transcription with whisper.cpp
 
 Reel links [whisper.cpp](https://github.com/ggml-org/whisper.cpp) directly.
@@ -161,16 +153,28 @@ or an API key. Only the install command downloads models.
 reel model list
 reel model install base             # 141 MiB, multilingual
 reel model install silero           # Optional voice detection, 864 KiB
-reel text --whisper --save          # Uses Base by default
+reel text --save                    # Uses Base by default
 reel progress -f                    # Watch from another terminal
 ```
 
-For a larger model, install Turbo and select it by name. The `--model` option
-implies `--whisper`. Use `--force` to bypass a cached transcript when comparing
-models. Add `--save` only if you want to replace that transcript on success.
+`reel model list` shows the default model and current activity above the table.
+An asterisk marks the default for this shell. The running model can differ if you used `--model`. The startup
+message and `reel progress` show the selected engine and whether Silero is enabled.
+Reusing a saved transcript skips recognition and loads no model.
+
+Run `reel model use` to choose an installed transcription model by number or
+name. Press Return without typing anything to cancel. Reel saves the choice in
+`~/.reel/default-model` for future CLI and Raycast transcriptions. Silero only
+detects speech, so it does not appear in the picker.
+
+You can also set the default directly. Use `--model` for a single run and
+`--force` to bypass a cached transcript when comparing models. Add `--save`
+only if you want to replace the transcript on success.
 
 ```bash
 reel model install large-v3-turbo   # 1.51 GiB
+reel model use large-v3-turbo       # Save Turbo as the default
+reel model use base                 # Switch back to Base
 reel text --model large-v3-turbo --force recording.m4a
 reel text --model base --language ru-RU --json recording.m4a
 ```
@@ -178,13 +182,32 @@ reel text --model base --language ru-RU --json recording.m4a
 Reel verifies downloaded models against pinned SHA-256 checksums before
 installing them in `~/.reel/models/`. Repeating an install verifies the existing
 file. To use another local ggml model, set `REEL_WHISPER_MODEL` to its path and
-run `reel text --whisper`. An explicit `--model` takes precedence.
+run `reel text`. An explicit `--model` takes precedence over `REEL_WHISPER_MODEL`,
+which overrides the saved default. Existing scripts can
+continue to use `--whisper`.
 
 Reel uses `ggml-silero-v6.2.0.bin` automatically when present to skip silence.
-Rename or move that file to disable voice detection. With Silero, progress
+For quiet recordings, Reel raises the level in memory before detection and
+keeps extra audio around speech boundaries. The recording stays unchanged.
+Pass `--no-vad` to disable voice detection for a single run. With Silero, progress
 percentages refer to detected speech. Whisper detects one language per recording
 unless you specify `--language`. JSON uses Whisper segment boundaries and language
 codes, with `null` for confidence.
+
+### Apple Speech
+
+Use `reel text --apple` to transcribe without installing a Whisper model.
+Apple Speech compares Russian and English per chunk using average
+word confidence. This is a heuristic, not reliable language detection within a
+mixed-language sentence. Use `--language` to force a locale when needed.
+Long recordings are split into chunks of at most 50 seconds. Entries follow
+pauses of at least 0.8 seconds or processing boundaries, which may split words.
+They are not verified speaker turns. Apple Speech does not identify speakers.
+
+On first use, allow Reel in the macOS Speech Recognition permission prompt.
+If denied, enable it in System Settings > Privacy & Security > Speech Recognition.
+Apple may process the audio online. Existing files need no microphone permission.
+Long recordings can encounter Apple's service rate limits.
 
 ## Development
 

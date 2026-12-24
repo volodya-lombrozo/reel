@@ -67,10 +67,11 @@ struct Transcribe: AsyncParsableCommand {
     commandName: "text",
     abstract: "Transcribe an audio file into timestamped dialogue entries.",
     discussion: """
-      Apple Speech compares Russian and English per chunk unless --language is set.
+      Whisper runs locally by default. Install the Base model with 'reel model install base'.
+      Whisper detects one language per recording unless --language is set.
       Speaker identification is unavailable; entries follow pauses and processing boundaries.
       Apple Speech requires permission and may process audio online.
-      With --whisper, whisper.cpp works locally and detects one language per recording.
+      With --apple, Reel compares Russian and English per chunk unless --language is set.
       Progress goes to stderr; transcript output goes to stdout.
       With --save, save beside the audio and print and copy the transcript path instead.
       Reuses an existing transcript in the requested format unless --force is set.
@@ -88,13 +89,25 @@ struct Transcribe: AsyncParsableCommand {
   @Flag(help: "Transcribe again even if a saved transcript already exists.")
   var force = false
 
-  @Flag(help: "Use local whisper.cpp with ~/.reel/models/ggml-base.bin or REEL_WHISPER_MODEL.")
-  var whisper = false
+  enum Engine: String, EnumerableFlag {
+    case whisper
+    case apple
+  }
 
-  @Option(help: "Use an installed Whisper model (base or large-v3-turbo). Implies --whisper.")
+  @Flag(help: "Use local whisper.cpp (default) or Apple Speech.")
+  var engine: Engine = .whisper
+
+  @Flag(name: .customLong("no-vad"), help: "Skip Silero voice detection for quiet recordings.")
+  var noVAD = false
+
+  @Option(help: "Select a Whisper model (base or large-v3-turbo).")
   var model: WhisperModel?
 
   func validate() throws {
+    if engine == .apple && (model != nil || noVAD) {
+      throw ValidationError(
+        "--model and --no-vad are only available with Whisper. Remove --apple to use them.")
+    }
     if model == .silero {
       throw ValidationError(
         "Silero detects speech. Select base or large-v3-turbo for transcription.")
@@ -119,12 +132,16 @@ struct Transcribe: AsyncParsableCommand {
     return url
   }
 
+  private func transcriptURL(for audio: URL) -> URL {
+    audio.deletingPathExtension().appendingPathExtension(json ? "json" : "txt")
+  }
+
   func output(_ transcript: Transcript, from audio: URL, pasteboard: NSPasteboard = .general) throws
     -> String
   {
     let text = try render(transcript, json: json)
     guard save else { return text }
-    let destination = audio.deletingPathExtension().appendingPathExtension(json ? "json" : "txt")
+    let destination = transcriptURL(for: audio)
     guard destination.standardizedFileURL != audio.standardizedFileURL else {
       throw SpeechFailure("Transcript path would overwrite the audio: \(audio.path)")
     }
@@ -132,7 +149,7 @@ struct Transcribe: AsyncParsableCommand {
     return try copyTranscriptPath(destination, pasteboard: pasteboard)
   }
 
-  func copyTranscriptPath(_ destination: URL, pasteboard: NSPasteboard) throws -> String {
+  private func copyTranscriptPath(_ destination: URL, pasteboard: NSPasteboard) throws -> String {
     pasteboard.clearContents()
     guard pasteboard.setString(destination.path, forType: .string) else {
       throw SpeechFailure(
@@ -144,7 +161,7 @@ struct Transcribe: AsyncParsableCommand {
 
   func existingOutput(from audio: URL, pasteboard: NSPasteboard = .general) throws -> String? {
     guard !force else { return nil }
-    let destination = audio.deletingPathExtension().appendingPathExtension(json ? "json" : "txt")
+    let destination = transcriptURL(for: audio)
     guard destination.standardizedFileURL != audio.standardizedFileURL,
       FileManager.default.fileExists(atPath: destination.path)
     else { return nil }
@@ -159,25 +176,26 @@ struct Transcribe: AsyncParsableCommand {
     return result
   }
 
+  private func reuseTranscript(for url: URL) throws -> Bool {
+    guard let existing = try existingOutput(from: url) else { return false }
+    print(existing, terminator: existing.hasSuffix("\n") ? "" : "\n")
+    return true
+  }
+
   func run() async throws {
     let url = try input()
-    if let existing = try existingOutput(from: url) {
-      print(existing, terminator: existing.hasSuffix("\n") ? "" : "\n")
-      return
-    }
+    if try reuseTranscript(for: url) { return }
     let lock = try TranscriptionLock()
     defer { withExtendedLifetime(lock) {} }
     // Another run may have finished between the first cache check and locking.
-    if let existing = try existingOutput(from: url) {
-      print(existing, terminator: existing.hasSuffix("\n") ? "" : "\n")
-      return
-    }
-    lock.update("Transcribing \(url.lastPathComponent). This may take several minutes.")
+    if try reuseTranscript(for: url) { return }
     let transcript: Transcript
-    if whisper || model != nil {
+    switch engine {
+    case .whisper:
       transcript = try await Whisper.transcribe(
-        url: url, model: model, language: language, lock: lock)
-    } else {
+        url: url, model: model, language: language, detectSpeech: !noVAD, lock: lock)
+    case .apple:
+      lock.begin(url, using: "Apple Speech")
       transcript = try await transcribe(
         url: url, languages: language.map { [$0] } ?? ["ru-RU", "en-US"], progress: lock.update)
     }
@@ -196,7 +214,7 @@ struct Record: AsyncParsableCommand {
     var termination: TerminationHandler?
     defer { withExtendedLifetime(termination) {} }
     do {
-      try await Daemon(paths: paths) { try NativeSession(destination: $0) }.run {
+      try await Daemon(paths: paths) { try Recorder(destination: $0) }.run {
         try ProtocolMessage(ready: true).write(to: FileHandle.standardOutput)
         started = true
         try FileHandle.standardOutput.close()

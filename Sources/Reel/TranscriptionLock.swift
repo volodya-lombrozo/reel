@@ -4,7 +4,8 @@ import Foundation
 // Keep the file in place: unlinking it could let another process lock a different inode.
 final class TranscriptionLock {
   private let paths: Paths
-  private var descriptor: Int32 = -1
+  private let descriptor: Int32
+  private var engine: String?
 
   init(paths: Paths = Paths()) throws {
     self.paths = paths
@@ -26,17 +27,21 @@ final class TranscriptionLock {
     self.descriptor = descriptor
   }
 
+  func begin(_ url: URL, using engine: String) {
+    update("Transcribing \(url.lastPathComponent) with \(engine).")
+    self.engine = engine
+  }
+
   func update(_ message: String) {
     writeError(message)
+    let snapshot = engine.map { "\($0) | \(message)" } ?? message
     // Monitoring failures should never interrupt speech recognition.
-    try? Data(message.utf8).write(to: paths.transcriptionProgress, options: .atomic)
+    try? Data(snapshot.utf8).write(to: paths.transcriptionProgress, options: .atomic)
   }
 
   deinit {
-    if descriptor >= 0 {
-      try? FileManager.default.removeItem(at: paths.transcriptionProgress)
-      _ = flock(descriptor, LOCK_UN)
-      Darwin.close(descriptor)
-    }
+    try? FileManager.default.removeItem(at: paths.transcriptionProgress)
+    _ = flock(descriptor, LOCK_UN)
+    Darwin.close(descriptor)
   }
 }

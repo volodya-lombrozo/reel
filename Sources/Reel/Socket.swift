@@ -34,10 +34,14 @@ struct ProtocolMessage: Codable {
     error = try values.decodeIfPresent(String.self, forKey: .error) ?? ""
   }
 
-  func write(to handle: FileHandle) throws {
+  func encodedLine() throws -> Data {
     var data = try JSONEncoder().encode(self)
     data.append(10)
-    try handle.write(contentsOf: data)
+    return data
+  }
+
+  func write(to handle: FileHandle) throws {
+    try handle.write(contentsOf: encodedLine())
   }
 
   func checked() throws -> Self {
@@ -47,10 +51,10 @@ struct ProtocolMessage: Codable {
 }
 
 final class LocalSocket {
-  private(set) var descriptor: Int32
+  private var descriptor: Int32
   private var ownedPath: String?
 
-  init(descriptor: Int32, timeoutSeconds: Int = 300) throws {
+  private init(descriptor: Int32, timeoutSeconds: Int = 300) throws {
     self.descriptor = descriptor
     var enabled: Int32 = 1
     guard
@@ -143,9 +147,7 @@ final class LocalSocket {
   }
 
   func reply(_ message: ProtocolMessage) throws {
-    var data = try JSONEncoder().encode(message)
-    data.append(10)
-    try send(data)
+    try send(message.encodedLine())
   }
 
   func close(unlinkPath: Bool = true) {

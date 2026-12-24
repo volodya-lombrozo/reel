@@ -23,19 +23,6 @@ fi
 umask 077
 mkdir -p "$HOME/.reel"
 log=$(mktemp "$HOME/.reel/transcription.XXXXXX")
-existing=$(reel last --text 2>/dev/null) || existing=""
-if [[ -f "$existing" && -s "$existing" ]]; then
-  if result=$(reel text --save "${existing%.txt}.m4a" 2>"$log"); then
-    printf '%s\n' "$result" >>"$log"
-    echo "Transcript already exists: $(basename "$result"). Path copied to clipboard."
-  else
-    status=$?
-    echo "$(tail -n 1 "$log") See $log"
-    exit "$status"
-  fi
-  exit 0
-fi
-
 # Keep recognition independent of Raycast's script lifetime; never stream progress
 # to Raycast. Wait only for Reel's startup acknowledgement or an immediate error.
 (
@@ -51,7 +38,11 @@ worker=$!
 for ((attempt=0; attempt<60; attempt++)); do
   if ! kill -0 "$worker" 2>/dev/null; then
     if wait "$worker"; then
-      echo "Transcript ready: $(basename "$(tail -n 1 "$log")"). Path copied to clipboard."
+      message="Transcript ready"
+      if grep -q '^Using existing transcript' "$log"; then
+        message="Transcript already exists"
+      fi
+      echo "$message: $(basename "$(tail -n 1 "$log")"). Path copied to clipboard."
     else
       status=$?
       echo "Transcription failed: $(head -n 1 "$log") See $log"
